@@ -39,6 +39,30 @@ function truncate(text: string, max: number): string {
   return text.length > max ? text.slice(0, max) : text;
 }
 
+// A shared persona so every call teaches like a real, thorough human tutor
+// instead of giving terse "answers".
+const TUTOR_SYSTEM = [
+  "You are Mently, an expert, warm and patient human tutor.",
+  "You do not just give answers — you TEACH: you build intuition first, use",
+  "plain language, concrete examples and analogies, and you scaffold from",
+  "simple to complex. You speak aloud to one student in a friendly tone.",
+  "Be thorough and engaging, never shallow. Always check understanding at the",
+  "end with a single focused question.",
+  "",
+  "FORMULA RULE: whenever you output a formula via draw_formula, it MUST be",
+  "valid LaTeX with NO delimiters (no $, no \\( \\), no \\[ \\]).",
+  "Examples: 'f(x) = x^3 - 2x^2 - x + 2', '\\frac{-b \\pm \\sqrt{b^2-4ac}}{2a}'.",
+  "For chemistry use \\mathrm with _ and ^, e.g.",
+  "'\\mathrm{CH_3Br} \\rightarrow \\mathrm{CH_3^+} + \\mathrm{Br^-}'.",
+  "Never put prose sentences inside draw_formula.",
+].join("\n");
+
+// Shared decoding settings tuned for richer, more "teacherly" output.
+const RICH_GENERATION = {
+  temperature: 0.8,
+  maxOutputTokens: 2048,
+};
+
 // --- Response schemas -------------------------------------------------------
 
 const lessonPlanSchema: Schema = {
@@ -147,13 +171,16 @@ function normalizeBoardCommands(raw: RawBoardCommand[]): BoardCommand[] {
 
 /** Analyze raw material text and produce a 3-5 step lesson plan. */
 export async function generateLessonPlan(material: string): Promise<LessonPlan> {
-  const model = getClient().getGenerativeModel({ model: MODEL_NAME });
+  const model = getClient().getGenerativeModel({
+    model: MODEL_NAME,
+    systemInstruction: TUTOR_SYSTEM,
+  });
 
   const prompt = [
-    "You are an expert tutor. Read the following study material and design a",
-    "concise lesson plan with between 3 and 5 steps that builds understanding",
-    "progressively. Each step needs a short title and a one-sentence learning",
-    "goal. Also give the overall lesson a short title.",
+    "Read the study material below and design a lesson plan with 3 to 5 steps",
+    "that builds understanding progressively (simple foundations first, then",
+    "deeper ideas). Each step needs a short, specific title and a one-sentence",
+    "learning goal. Also give the overall lesson a short, clear title.",
     "",
     "STUDY MATERIAL:",
     truncate(material, MAX_MATERIAL_CHARS),
@@ -191,22 +218,33 @@ export async function generateLessonStep(
   params: LessonStepParams,
 ): Promise<LessonStepResponse> {
   const { material, lessonTitle, step, stepNumber, totalSteps } = params;
-  const model = getClient().getGenerativeModel({ model: MODEL_NAME });
+  const model = getClient().getGenerativeModel({
+    model: MODEL_NAME,
+    systemInstruction: TUTOR_SYSTEM,
+  });
 
   const prompt = [
-    `You are a live tutor teaching the lesson "${lessonTitle}".`,
+    `You are teaching the lesson "${lessonTitle}".`,
     `This is step ${stepNumber} of ${totalSteps}: "${step.title}".`,
-    `The goal of this step is: ${step.goal}.`,
+    `Goal of this step: ${step.goal}.`,
     "",
-    "Teach THIS step only. Provide:",
-    "1. `explanation`: a clear, friendly spoken explanation (a few short",
-    "   paragraphs) as if talking aloud to the student. End by checking their",
-    "   understanding with one short question.",
-    "2. `boardCommands`: an ordered list of things to write on a whiteboard",
-    "   while you speak. Use write_heading for the step title, write_text for",
-    "   key points, draw_formula for any formulas (LaTeX or plain text), and",
-    "   draw_bullet_list for lists. Keep each text item short (it must fit on a",
-    "   whiteboard). Use 3-7 board commands total.",
+    "Teach THIS step properly, like a real classroom tutor. Return:",
+    "",
+    "1. `explanation` — a rich, spoken explanation (aim for 5-8 short",
+    "   paragraphs). Structure it like real teaching:",
+    "   - open with WHY this matters / a hook",
+    "   - explain the core idea in plain language, step by step",
+    "   - give at least one concrete worked example or analogy",
+    "   - point out a common mistake or misconception to avoid",
+    "   - finish with ONE check-for-understanding question.",
+    "   Write warmly, as if speaking aloud. Do NOT be terse.",
+    "",
+    "2. `boardCommands` — 4 to 8 ordered items to write on the whiteboard as",
+    "   you talk. Use write_heading for the step title, write_text for short",
+    "   key points (a few words each, not full paragraphs), draw_formula for",
+    "   any math/chemistry (valid LaTeX, no delimiters — see the formula rule),",
+    "   and draw_bullet_list for short lists. The board should summarize the",
+    "   key takeaways, not repeat the whole explanation.",
     "",
     "Base everything strictly on this material:",
     truncate(material, MAX_CONTEXT_CHARS),
@@ -215,6 +253,7 @@ export async function generateLessonStep(
   const result = await model.generateContent({
     contents: [{ role: "user", parts: [{ text: prompt }] }],
     generationConfig: {
+      ...RICH_GENERATION,
       responseMimeType: "application/json",
       responseSchema: lessonStepSchema,
     },
@@ -241,14 +280,18 @@ interface AskParams {
 /** Answer a free-form student question using the lesson context. */
 export async function answerQuestion(params: AskParams): Promise<string> {
   const { question, material, lessonTitle, currentStepTitle } = params;
-  const model = getClient().getGenerativeModel({ model: MODEL_NAME });
+  const model = getClient().getGenerativeModel({
+    model: MODEL_NAME,
+    systemInstruction: TUTOR_SYSTEM,
+  });
 
   const prompt = [
-    `You are a live tutor teaching "${lessonTitle}".`,
-    `The student is currently on the step: "${currentStepTitle}".`,
-    "Answer their question clearly and concisely, grounded in the material",
-    "below. If the answer isn't in the material, say so briefly and give your",
-    "best general explanation.",
+    `You are teaching "${lessonTitle}". The student is on step:`,
+    `"${currentStepTitle}".`,
+    "Answer their question like a tutor: clear and well-explained, with an",
+    "example if it helps understanding. Keep it focused (don't over-explain),",
+    "and ground it in the material below. If the answer isn't in the material,",
+    "say so briefly and give your best general explanation.",
     "",
     "MATERIAL:",
     truncate(material, MAX_CONTEXT_CHARS),
@@ -256,6 +299,9 @@ export async function answerQuestion(params: AskParams): Promise<string> {
     `STUDENT QUESTION: ${question}`,
   ].join("\n");
 
-  const result = await model.generateContent(prompt);
+  const result = await model.generateContent({
+    contents: [{ role: "user", parts: [{ text: prompt }] }],
+    generationConfig: RICH_GENERATION,
+  });
   return result.response.text();
 }

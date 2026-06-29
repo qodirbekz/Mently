@@ -11,10 +11,20 @@ interface WhiteboardProps {
   revealDelayMs?: number;
 }
 
+/** Strip common LaTeX delimiters the model might add ($...$, \(...\), etc.). */
+function cleanLatex(input: string): string {
+  let t = input.trim();
+  t = t.replace(/^\$\$([\s\S]*?)\$\$$/, "$1");
+  t = t.replace(/^\$([\s\S]*?)\$$/, "$1");
+  t = t.replace(/^\\\[([\s\S]*?)\\\]$/, "$1");
+  t = t.replace(/^\\\(([\s\S]*?)\\\)$/, "$1");
+  return t.trim();
+}
+
 /** Render a (possibly LaTeX) formula to an HTML string via KaTeX. */
 function renderFormula(content: string): string {
   try {
-    return katex.renderToString(content, {
+    return katex.renderToString(cleanLatex(content), {
       displayMode: true,
       throwOnError: false, // fall back to a best-effort render instead of crashing
       output: "htmlAndMathml",
