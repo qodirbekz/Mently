@@ -58,10 +58,24 @@ const TUTOR_SYSTEM = [
 ].join("\n");
 
 // Shared decoding settings tuned for richer, more "teacherly" output.
+// gemini-2.5-flash spends part of the token budget on internal "thinking",
+// so we give it plenty of room — otherwise the JSON reply gets truncated.
 const RICH_GENERATION = {
   temperature: 0.8,
-  maxOutputTokens: 2048,
+  maxOutputTokens: 8192,
 };
+
+/** Parse model JSON defensively: strip accidental code fences and whitespace. */
+function parseJson<T>(text: string): T {
+  let t = text.trim();
+  if (t.startsWith("```")) {
+    t = t
+      .replace(/^```(?:json)?\s*/i, "")
+      .replace(/```$/, "")
+      .trim();
+  }
+  return JSON.parse(t) as T;
+}
 
 // --- Response schemas -------------------------------------------------------
 
@@ -189,12 +203,13 @@ export async function generateLessonPlan(material: string): Promise<LessonPlan> 
   const result = await model.generateContent({
     contents: [{ role: "user", parts: [{ text: prompt }] }],
     generationConfig: {
+      ...RICH_GENERATION,
       responseMimeType: "application/json",
       responseSchema: lessonPlanSchema,
     },
   });
 
-  const plan = JSON.parse(result.response.text()) as LessonPlan;
+  const plan = parseJson<LessonPlan>(result.response.text());
 
   // Defensive clamp: keep the plan within the promised 3-5 step range.
   if (!Array.isArray(plan.steps)) {
@@ -259,10 +274,10 @@ export async function generateLessonStep(
     },
   });
 
-  const parsed = JSON.parse(result.response.text()) as {
+  const parsed = parseJson<{
     explanation: string;
     boardCommands: RawBoardCommand[];
-  };
+  }>(result.response.text());
 
   return {
     explanation: parsed.explanation ?? "",
