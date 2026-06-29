@@ -186,7 +186,7 @@ export default function Whiteboard({
   return (
     <div
       ref={containerRef}
-      className="relative h-full w-full overflow-hidden rounded-xl border border-slate-200 bg-white"
+      className="relative h-full w-full overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm"
     >
       <canvas ref={canvasRef} className="block h-full w-full" />
       {commands.length === 0 && (

@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
 import ChatPanel from "@/components/ChatPanel";
-import ProgressBar from "@/components/ProgressBar";
+import LessonSidebar from "@/components/LessonSidebar";
 import Whiteboard from "@/components/Whiteboard";
 import { speak, stopSpeaking } from "@/lib/tts";
 import type {
@@ -222,60 +222,76 @@ export default function SessionPage() {
   const step = session.plan.steps[currentStep];
 
   return (
-    <main className="flex h-screen flex-col gap-4 p-4">
-      {/* Header */}
-      <header className="flex flex-wrap items-center justify-between gap-3">
-        <div className="min-w-0">
-          <h1 className="truncate text-lg font-bold text-slate-900">
-            {session.plan.title}
-          </h1>
-          {step && (
-            <p className="truncate text-sm text-slate-500">
-              {step.title} — {step.goal}
-            </p>
-          )}
-        </div>
-        <button
-          onClick={() => setMuted((m) => !m)}
-          className="rounded-lg border border-slate-300 px-3 py-1.5 text-xs font-medium text-slate-600 hover:bg-slate-100"
-          title="Toggle the (placeholder) tutor voice"
-        >
-          {muted ? "🔇 Voice off" : "🔊 Voice on"}
-        </button>
-      </header>
+    <main className="min-h-screen w-full bg-slate-100 lg:h-screen lg:overflow-hidden">
+      {/* Three zones: BAR (sidebar) · DESK (whiteboard) · AI CHAT */}
+      <div className="grid grid-cols-1 lg:h-full lg:grid-cols-[clamp(220px,18vw,280px)_minmax(0,1fr)_clamp(320px,28vw,440px)]">
+        {/* ----- BAR ----- */}
+        <LessonSidebar
+          lessonTitle={session.plan.title}
+          steps={session.plan.steps}
+          currentStep={currentStep}
+          busy={busy}
+          muted={muted}
+          onSelectStep={goToStep}
+          onToggleMute={() => setMuted((m) => !m)}
+          onExit={() => router.push("/")}
+        />
 
-      <ProgressBar current={currentStep} total={total} />
+        {/* ----- DESK ----- */}
+        <section className="flex h-[78vh] min-h-0 flex-col bg-slate-100 lg:h-full">
+          {/* Slim step header */}
+          <div className="flex items-center justify-between gap-3 border-b border-slate-200 bg-white/70 px-5 py-3 backdrop-blur">
+            <div className="min-w-0">
+              <h1 className="truncate text-base font-bold text-slate-900">
+                {step?.title ?? session.plan.title}
+              </h1>
+              {step && (
+                <p className="truncate text-xs text-slate-500">{step.goal}</p>
+              )}
+            </div>
+            <span className="flex-none rounded-full bg-slate-200 px-2.5 py-1 text-[11px] font-medium text-slate-600">
+              Step {Math.min(currentStep + 1, total)} / {total}
+            </span>
+          </div>
 
-      {/* Two-column layout: whiteboard left, chat right */}
-      <div className="grid min-h-0 flex-1 grid-cols-1 gap-4 lg:grid-cols-[3fr_2fr]">
-        <section className="min-h-0">
-          <Whiteboard commands={boardCommands} />
+          {/* The board itself */}
+          <div className="min-h-0 flex-1 p-4">
+            <Whiteboard commands={boardCommands} />
+          </div>
+
+          {/* Step navigation */}
+          <div className="flex items-center justify-between border-t border-slate-200 bg-white/70 px-4 py-3 backdrop-blur">
+            <button
+              onClick={() => goToStep(currentStep - 1)}
+              disabled={busy || currentStep === 0}
+              className="rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-100 disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              ← Previous
+            </button>
+            <span className="hidden text-xs text-slate-400 sm:block">
+              Progress is saved automatically
+            </span>
+            <button
+              onClick={() => goToStep(currentStep + 1)}
+              disabled={busy || currentStep >= total - 1}
+              className="rounded-lg bg-indigo-600 px-4 py-2 text-sm font-semibold text-white hover:bg-indigo-500 disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              Next →
+            </button>
+          </div>
         </section>
-        <section className="min-h-0">
-          <ChatPanel messages={messages} onAsk={handleAsk} busy={busy} />
+
+        {/* ----- AI CHAT ----- */}
+        <section className="flex h-[80vh] min-h-0 flex-col border-t border-slate-200 bg-white p-3 lg:h-full lg:border-l lg:border-t-0">
+          <div className="mb-2 flex items-center gap-2 px-1">
+            <span className="h-2 w-2 rounded-full bg-emerald-500" />
+            <h2 className="text-sm font-semibold text-slate-700">AI Chat</h2>
+          </div>
+          <div className="min-h-0 flex-1">
+            <ChatPanel messages={messages} onAsk={handleAsk} busy={busy} />
+          </div>
         </section>
       </div>
-
-      {/* Step navigation */}
-      <footer className="flex items-center justify-between">
-        <button
-          onClick={() => goToStep(currentStep - 1)}
-          disabled={busy || currentStep === 0}
-          className="rounded-lg border border-slate-300 px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-100 disabled:cursor-not-allowed disabled:opacity-50"
-        >
-          ← Previous
-        </button>
-        <span className="text-xs text-slate-400">
-          Progress is saved automatically
-        </span>
-        <button
-          onClick={() => goToStep(currentStep + 1)}
-          disabled={busy || currentStep >= total - 1}
-          className="rounded-lg bg-indigo-600 px-4 py-2 text-sm font-semibold text-white hover:bg-indigo-500 disabled:cursor-not-allowed disabled:opacity-50"
-        >
-          Next →
-        </button>
-      </footer>
     </main>
   );
 }
