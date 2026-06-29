@@ -1,6 +1,8 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import katex from "katex";
+import "katex/dist/katex.min.css";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { BoardCommand } from "@/lib/types";
 
 interface WhiteboardProps {
@@ -9,34 +11,30 @@ interface WhiteboardProps {
   revealDelayMs?: number;
 }
 
-// Layout constants (in CSS pixels).
-const PADDING = 28;
-const LINE_HEIGHT = 26;
-const HEADING_HEIGHT = 40;
-const FORMULA_HEIGHT = 34;
-const BLOCK_GAP = 16;
-
-const COLORS = {
-  bg: "#ffffff",
-  text: "#1e293b", // slate-800
-  heading: "#4f46e5", // indigo-600
-  formula: "#0f766e", // teal-700
-  bullet: "#334155", // slate-700
-};
+/** Render a (possibly LaTeX) formula to an HTML string via KaTeX. */
+function renderFormula(content: string): string {
+  try {
+    return katex.renderToString(content, {
+      displayMode: true,
+      throwOnError: false, // fall back to a best-effort render instead of crashing
+      output: "htmlAndMathml",
+    });
+  } catch {
+    return content;
+  }
+}
 
 /**
- * Renders a list of board commands onto an HTML canvas, revealing them one at
- * a time so it feels like the tutor is writing live. The whole canvas is
- * redrawn from scratch on every reveal tick, which keeps the `clear_board`
- * command trivial to support.
+ * The whiteboard ("DESK"). Renders board commands as styled DOM blocks,
+ * revealing them one at a time so it feels like the tutor is writing live.
+ * Math is rendered with KaTeX; text uses a handwriting font.
  */
 export default function Whiteboard({
   commands,
   revealDelayMs = 700,
 }: WhiteboardProps) {
-  const canvasRef = useRef<HTMLCanvasElement>(null);
-  const containerRef = useRef<HTMLDivElement>(null);
   const [visibleCount, setVisibleCount] = useState(0);
+  const scrollRef = useRef<HTMLDivElement>(null);
 
   // Reveal commands one-by-one whenever the command list changes.
   useEffect(() => {
@@ -53,147 +51,90 @@ export default function Whiteboard({
     return () => clearInterval(timer);
   }, [commands, revealDelayMs]);
 
-  // Draw whenever the visible portion changes.
-  useEffect(() => {
-    draw();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [visibleCount, commands]);
-
-  // Redraw on resize so the board stays crisp and wrapped correctly.
-  useEffect(() => {
-    const container = containerRef.current;
-    if (!container) return;
-    const observer = new ResizeObserver(() => draw());
-    observer.observe(container);
-    return () => observer.disconnect();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-
-  function wrapText(
-    ctx: CanvasRenderingContext2D,
-    text: string,
-    maxWidth: number,
-  ): string[] {
-    const words = text.split(/\s+/);
-    const lines: string[] = [];
-    let line = "";
-    for (const word of words) {
-      const candidate = line ? `${line} ${word}` : word;
-      if (ctx.measureText(candidate).width > maxWidth && line) {
-        lines.push(line);
-        line = word;
-      } else {
-        line = candidate;
-      }
-    }
-    if (line) lines.push(line);
-    return lines.length > 0 ? lines : [""];
-  }
-
-  function draw() {
-    const canvas = canvasRef.current;
-    const container = containerRef.current;
-    if (!canvas || !container) return;
-
-    const ctx = canvas.getContext("2d");
-    if (!ctx) return;
-
-    // Size the canvas to its container at device-pixel resolution.
-    const dpr = window.devicePixelRatio || 1;
-    const width = container.clientWidth;
-    const height = container.clientHeight;
-    canvas.width = Math.floor(width * dpr);
-    canvas.height = Math.floor(height * dpr);
-    canvas.style.width = `${width}px`;
-    canvas.style.height = `${height}px`;
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-
-    const clearAll = () => {
-      ctx.fillStyle = COLORS.bg;
-      ctx.fillRect(0, 0, width, height);
-    };
-    clearAll();
-
-    const maxTextWidth = width - PADDING * 2;
-    let y = PADDING;
-
-    const drawLines = (
-      lines: string[],
-      x: number,
-      lineHeight: number,
-    ) => {
-      for (const ln of lines) {
-        ctx.fillText(ln, x, y);
-        y += lineHeight;
-      }
-    };
-
+  // Build the list of currently-visible items. `clear_board` wipes everything
+  // written before it, so we just reset the accumulator when we hit one.
+  const items = useMemo(() => {
+    let acc: { cmd: BoardCommand; key: number }[] = [];
     for (let i = 0; i < Math.min(visibleCount, commands.length); i++) {
       const cmd = commands[i];
-
-      switch (cmd.action) {
-        case "clear_board": {
-          clearAll();
-          y = PADDING;
-          break;
-        }
-        case "write_heading": {
-          ctx.fillStyle = COLORS.heading;
-          ctx.font =
-            "bold 24px ui-sans-serif, system-ui, -apple-system, sans-serif";
-          ctx.textBaseline = "top";
-          drawLines(wrapText(ctx, cmd.content, maxTextWidth), PADDING, HEADING_HEIGHT);
-          y += BLOCK_GAP;
-          break;
-        }
-        case "write_text": {
-          ctx.fillStyle = COLORS.text;
-          ctx.font = "18px ui-sans-serif, system-ui, -apple-system, sans-serif";
-          ctx.textBaseline = "top";
-          drawLines(wrapText(ctx, cmd.content, maxTextWidth), PADDING, LINE_HEIGHT);
-          y += BLOCK_GAP;
-          break;
-        }
-        case "draw_formula": {
-          ctx.fillStyle = COLORS.formula;
-          ctx.font = "20px ui-monospace, SFMono-Regular, Menlo, monospace";
-          ctx.textBaseline = "top";
-          drawLines(wrapText(ctx, cmd.content, maxTextWidth), PADDING, FORMULA_HEIGHT);
-          y += BLOCK_GAP;
-          break;
-        }
-        case "draw_bullet_list": {
-          ctx.fillStyle = COLORS.bullet;
-          ctx.font = "18px ui-sans-serif, system-ui, -apple-system, sans-serif";
-          ctx.textBaseline = "top";
-          for (const item of cmd.items) {
-            const lines = wrapText(ctx, item, maxTextWidth - 20);
-            // bullet glyph on the first line, hanging indent on the rest
-            ctx.fillText("•", PADDING, y);
-            lines.forEach((ln, idx) => {
-              ctx.fillText(ln, PADDING + 20, y);
-              if (idx < lines.length - 1) y += LINE_HEIGHT;
-            });
-            y += LINE_HEIGHT;
-          }
-          y += BLOCK_GAP;
-          break;
-        }
+      if (cmd.action === "clear_board") {
+        acc = [];
+        continue;
       }
+      acc.push({ cmd, key: i });
     }
-  }
+    return acc;
+  }, [visibleCount, commands]);
+
+  // Auto-scroll downward as the board fills, like a real lesson.
+  useEffect(() => {
+    scrollRef.current?.scrollTo({
+      top: scrollRef.current.scrollHeight,
+      behavior: "smooth",
+    });
+  }, [items]);
 
   return (
-    <div
-      ref={containerRef}
-      className="relative h-full w-full overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm"
-    >
-      <canvas ref={canvasRef} className="block h-full w-full" />
-      {commands.length === 0 && (
-        <div className="pointer-events-none absolute inset-0 flex items-center justify-center text-sm text-slate-400">
-          The whiteboard will fill in as the lesson begins…
-        </div>
-      )}
+    <div className="board-surface relative h-full w-full overflow-hidden rounded-xl border border-slate-200 shadow-sm">
+      <div ref={scrollRef} className="h-full overflow-y-auto px-7 py-6">
+        {items.length === 0 ? (
+          <div className="flex h-full items-center justify-center text-sm text-slate-400">
+            The whiteboard will fill in as the lesson begins…
+          </div>
+        ) : (
+          <div className="space-y-3">
+            {items.map(({ cmd, key }) => (
+              <BoardBlock key={key} cmd={cmd} />
+            ))}
+          </div>
+        )}
+      </div>
     </div>
   );
+}
+
+/** Render a single board command as a styled block. */
+function BoardBlock({ cmd }: { cmd: BoardCommand }) {
+  switch (cmd.action) {
+    case "write_heading":
+      return (
+        <h2 className="board-item font-hand text-4xl font-bold text-indigo-700">
+          {cmd.content}
+        </h2>
+      );
+
+    case "write_text":
+      return (
+        <p className="board-item font-board text-2xl leading-snug text-slate-800">
+          {cmd.content}
+        </p>
+      );
+
+    case "draw_formula":
+      return (
+        <div
+          className="board-item board-formula text-teal-800"
+          // KaTeX produces trusted markup from the model's formula string.
+          dangerouslySetInnerHTML={{ __html: renderFormula(cmd.content) }}
+        />
+      );
+
+    case "draw_bullet_list":
+      return (
+        <ul className="board-item space-y-1.5 pl-2">
+          {cmd.items.map((item, i) => (
+            <li
+              key={i}
+              className="flex items-start gap-2 font-board text-2xl leading-snug text-slate-700"
+            >
+              <span className="mt-1 text-indigo-500">•</span>
+              <span>{item}</span>
+            </li>
+          ))}
+        </ul>
+      );
+
+    default:
+      return null;
+  }
 }

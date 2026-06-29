@@ -1,3 +1,7 @@
+/* Handwriting fonts loaded at runtime (browser) so the build never depends on
+   network access; falls back to cursive if unavailable. */
+@import url("https://fonts.googleapis.com/css2?family=Caveat:wght@600;700&family=Kalam:wght@400;700&display=swap");
+
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
@@ -9,4 +13,44 @@ body {
 
 body {
   @apply bg-slate-50 text-slate-900;
+}
+
+/* "Marker" font for headings on the whiteboard. */
+.font-hand {
+  font-family: "Caveat", "Comic Sans MS", cursive;
+}
+
+/* Slightly more legible handwriting for body text on the whiteboard. */
+.font-board {
+  font-family: "Kalam", "Comic Sans MS", cursive;
+}
+
+/* Each board element slides/fades in so it feels written live. */
+@keyframes boardItemIn {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.board-item {
+  animation: boardItemIn 0.45s ease-out both;
+}
+
+/* Subtle dotted "whiteboard" texture. */
+.board-surface {
+  background-color: #ffffff;
+  background-image: radial-gradient(rgba(15, 23, 42, 0.06) 1px, transparent 1px);
+  background-size: 22px 22px;
+}
+
+/* Keep KaTeX formulas from overflowing the board on small widths. */
+.board-formula .katex-display {
+  margin: 0;
+  overflow-x: auto;
+  overflow-y: hidden;
 }
